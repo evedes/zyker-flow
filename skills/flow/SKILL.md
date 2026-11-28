@@ -73,11 +73,14 @@ run `flow judge` once its artifact is complete instead of asking for the
 approval. It runs a fresh, read-only Claude on flow's own brief and takes
 minutes: give the Bash call a 600000 ms timeout. Exit 0 means approved
 (recorded like the user's approval). On `reject`, fix every finding and run it
-again; it judges each version once, and after three rejections the gate goes
-back to the user (`flow status`: "handed back by the judge"): tell them, and
-don't run `flow judge` on it until they delegate it again. On `ask-user`, put
-its questions to the user, then record the answers in the artifact (or have
-them approve).
+again: it is given its earlier verdicts and checks those findings first, so fix
+them in the artifact rather than argue with them. Its notes don't block: take
+the ones worth it while you are fixing findings, and leave an approved artifact
+alone (an edit voids the approval). It judges each version once, and after
+three rejections the gate goes back to the user (`flow status`: "handed back by
+the judge"): tell them, and don't run `flow judge` on it until they delegate it
+again. On `ask-user`, put its questions to the user, then record the answers in
+the artifact (or have them approve).
 
 A finding that starts `upstream:` (from the judge or a review subagent) says
 the work is wrong because an earlier artifact is: the research under the spec,

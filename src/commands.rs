@@ -377,6 +377,10 @@ pub fn delegate(repo: &Repo, args: &[String]) -> Result<i32> {
 fn report(j: &Judgement) {
     println!("judge: {} — {}", j.verdict, j.summary);
     j.findings.iter().for_each(|f| println!("  - {f}"));
+    if !j.notes.is_empty() {
+        println!("notes (they don't block):");
+        j.notes.iter().for_each(|n| println!("  - {n}"));
+    }
     if !j.questions.is_empty() {
         println!("questions for the user:");
         j.questions.iter().for_each(|q| println!("  - {q}"));
@@ -400,6 +404,9 @@ fn review_record(st: &State, j: &Judgement) -> String {
         j.summary,
         list(&j.findings)
     );
+    if !j.notes.is_empty() {
+        text += &format!("\n## Notes\n{}\n", list(&j.notes));
+    }
     if !j.questions.is_empty() {
         text += &format!("\n## Questions for the user\n{}\n", list(&j.questions));
     }
@@ -453,7 +460,7 @@ pub fn judge(repo: &Repo) -> Result<i32> {
         );
     }
     println!("judging {gate} of {fid} with a read-only `claude -p`; this takes minutes");
-    let Verdict { verdict, summary, findings, questions } =
+    let Verdict { verdict, summary, findings, notes, questions } =
         judge::ask(repo, &judge::prompt(repo, &fid, &st, gate)?)?;
     if repo.gate_hash(&fid, gate)?.unwrap_or_default() != hash || repo.basis(&fid, gate)? != basis {
         bail!("{gate} changed while the judge read it; nothing recorded: `{cmd} judge` again");
@@ -468,6 +475,7 @@ pub fn judge(repo: &Repo) -> Result<i32> {
         verdict,
         summary,
         findings,
+        notes,
         questions,
         at: at.clone(),
         ..Default::default()

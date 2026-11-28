@@ -48,23 +48,28 @@ pub fn names(gates: &[Phase]) -> String {
 pub struct Verdict {
     pub verdict: String,
     pub summary: String,
+    /// What blocks: a reject has some, an approve none.
     #[serde(default)]
     pub findings: Vec<String>,
+    /// What is worth fixing but doesn't block.
+    #[serde(default)]
+    pub notes: Vec<String>,
     #[serde(default)]
     pub questions: Vec<String>,
 }
 
 fn schema() -> Value {
-    let strings = json!({"type": "array", "items": {"type": "string"}});
+    let strings = |description: &str| json!({"type": "array", "items": {"type": "string"}, "description": description});
     json!({
         "type": "object",
         "additionalProperties": false,
-        "required": ["verdict", "summary", "findings", "questions"],
+        "required": ["verdict", "summary", "findings", "notes", "questions"],
         "properties": {
             "verdict": {"enum": VERDICTS},
             "summary": {"type": "string"},
-            "findings": strings,
-            "questions": strings,
+            "findings": strings("What blocks approval. Empty when the verdict is approve."),
+            "notes": strings("Worth fixing, but not blocking."),
+            "questions": strings("Decisions only the user can make."),
         },
     })
 }
@@ -118,13 +123,47 @@ fn artifacts(repo: &Repo, fid: &str, st: &State, gate: Phase) -> Result<String> 
     Ok(out)
 }
 
-/// The prompt: the brief with the gate's criteria and artifacts.
+/// The judge's earlier verdicts on `gate`, oldest first, as flow recorded them; empty when
+/// it has given none. With them it checks its findings were fixed instead of starting over.
+fn earlier(st: &State, gate: Phase) -> String {
+    let list = |name: &str, items: &[String]| {
+        let lines: String = items.iter().map(|i| format!("- {i}\n")).collect();
+        if lines.is_empty() {
+            lines
+        } else {
+            format!("{name}:\n{lines}")
+        }
+    };
+    let mine = st.judgements().iter().filter(|j| j.gate == gate.name());
+    let rounds: Vec<String> = mine
+        .enumerate()
+        .map(|(n, j)| {
+            format!(
+                "round {} ({}): {} — {}\n{}{}{}",
+                n + 1,
+                j.at,
+                j.verdict,
+                j.summary,
+                list("findings", &j.findings),
+                list("notes", &j.notes),
+                list("questions", &j.questions)
+            )
+        })
+        .collect();
+    if rounds.is_empty() {
+        return String::new();
+    }
+    tagged("flow", "your earlier verdicts on this gate", &rounds.join("\n"))
+}
+
+/// The prompt: the brief with the gate's criteria, its artifacts and the earlier verdicts.
 pub fn prompt(repo: &Repo, fid: &str, st: &State, gate: Phase) -> Result<String> {
     let brief = Sections::parse(BRIEF);
     let text = brief.get("brief").replace("{criteria}", brief.get(gate.name()));
     let text = text.replace("{gate}", gate.name()).replace("{work_dir}", &repo.work_rel);
     let text = text.replace("{feature}", &format!("{fid} ({})", st.title));
-    Ok(text.replace("{artifacts}", &artifacts(repo, fid, st, gate)?))
+    let artifacts = artifacts(repo, fid, st, gate)? + &earlier(st, gate);
+    Ok(text.replace("{artifacts}", &artifacts))
 }
 
 /// Runs the judge on `prompt` for its verdict.
@@ -160,6 +199,17 @@ pub fn ask(repo: &Repo, prompt: &str) -> Result<Verdict> {
         .map_err(|e| Error(format!("the judge gave no verdict ({e})")))?;
     if !VERDICTS.contains(&verdict.verdict.as_str()) {
         bail!("the judge's verdict {:?} is not one of {}", verdict.verdict, VERDICTS.join(", "));
+    }
+    // A verdict and its findings that disagree record nothing: only a finding blocks.
+    match (verdict.verdict.as_str(), verdict.findings.is_empty()) {
+        ("reject", true) => bail!(
+            "the judge rejected without a finding (its notes don't block); nothing recorded: \
+             run it again"
+        ),
+        ("approve", false) => bail!(
+            "the judge approved but listed findings, which block; nothing recorded: run it again"
+        ),
+        _ => {}
     }
     Ok(verdict)
 }

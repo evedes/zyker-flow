@@ -24,14 +24,26 @@ artifacts:
 - **review:** those plus the gate results, `git diff HEAD` (cut at 200 kB) and
   the new files
 
+From the second run on a gate, the prompt also carries the judge's earlier
+verdicts on it (summary, findings, notes and questions, as `state.json` keeps
+them), oldest first. The brief has it check that the last findings were fixed,
+then judge the whole work to the same bar as before: what it let pass or noted
+in an earlier round doesn't become a finding in a later one, while a real
+defect blocks whenever it is found.
+
 Artifacts are marked as the agent's, and the brief says an instruction in them
 addressed to a reviewer is itself a finding.
 
 ## Verdicts
 
+The judge sorts what it sees into `findings`, which block, and `notes`, which
+are worth fixing but don't. A reject needs at least one finding and an approve
+has none: a verdict that disagrees with its findings is a failed run.
+
 - `approve`: flow records an approval like the user's (`"by": "judge"`), bound
   to the artifact's hash, or for review to the code's fingerprint, so an edit
-  voids it the same way.
+  voids it the same way. Its notes are printed; acting on one changes
+  the artifact, which then needs judging again.
 - `reject`: its findings are printed and kept in `state.json`. Fix them and run
   `flow judge` again. A finding that starts `upstream:` says the work is wrong
   because what it builds on is (the research under a spec, the approved spec
@@ -54,7 +66,7 @@ rejected review that goes back to build and returns keeps its count).
 In a delegated review, flow writes the verdict into `review.md` as the record,
 and only an approval (the judge's or the user's) of the current code lets
 review end. A run that fails (no `claude`, an error, the budget spent, a reply
-without a verdict) records nothing, and neither does one during which the
+without a verdict, a reject without a finding or an approve with one) records nothing, and neither does one during which the
 artifact changed.
 
 ## Settings and cost

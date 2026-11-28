@@ -285,8 +285,12 @@ pub struct Judgement {
     /// approve, reject or ask-user.
     pub verdict: String,
     pub summary: String,
+    /// What blocks. Records older than `notes` list what doesn't block here too.
     #[serde(default)]
     pub findings: Vec<String>,
+    /// What is worth fixing but doesn't block.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
     #[serde(default)]
     pub questions: Vec<String>,
     pub at: String,

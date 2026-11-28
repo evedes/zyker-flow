@@ -975,8 +975,12 @@ impl Judge {
     }
 
     fn says(&self, verdict: &str, summary: &str, findings: &[&str]) {
+        self.notes(verdict, summary, findings, &[]);
+    }
+
+    fn notes(&self, verdict: &str, summary: &str, findings: &[&str], notes: &[&str]) {
         let output = json!({
-            "verdict": verdict, "summary": summary, "findings": findings,
+            "verdict": verdict, "summary": summary, "findings": findings, "notes": notes,
             "questions": if verdict == "ask-user" { json!(["Blue or green?"]) } else { json!([]) },
         });
         let reply = json!({"type": "result", "subtype": "success", "is_error": false,
@@ -1059,7 +1063,7 @@ fn a_rejection_is_kept_per_version_and_hands_back_after_three() {
     assert_in("judged this version of spec already", &t.flow_any(&["judge"]).stdout);
     assert_eq!(judge.file("args"), "");
     for n in 2..=3 {
-        judge.says("reject", "Still thin.", &[]);
+        judge.says("reject", "Still thin.", &["spec.md Behaviour: still no error states"]);
         t.fwrite("spec.md", &format!("{SPEC}\nround {n}\n"));
         assert_eq!(t.flow_any(&["judge"]).code, 1);
     }
@@ -1081,6 +1085,62 @@ fn a_rejection_is_kept_per_version_and_hands_back_after_three() {
     judge.says("approve", "Fine now.", &[]);
     t.flow(&["judge"]);
     assert_eq!(t.state()["judgements"].as_array().unwrap().len(), 4);
+}
+
+#[test]
+fn the_judge_reads_its_earlier_verdicts_and_only_findings_block() {
+    let mut t = Flow::new();
+    let judge = Judge::new(&mut t);
+    at_spec(&t);
+    t.flow(&["delegate", "spec"]);
+    // A first round has no earlier verdicts, and its notes are told apart from findings.
+    judge.notes("reject", "Thin.", &["spec.md Behaviour: no error states"], &["Goal: wordy"]);
+    let r = t.flow_any(&["judge"]);
+    assert_in(
+        "  - spec.md Behaviour: no error states\nnotes (they don't block):\n  - Goal: wordy",
+        &r.stdout,
+    );
+    let prompt = judge.file("prompt");
+    assert!(!prompt.contains("<flow path=\"your earlier verdicts"), "{prompt}");
+    assert_in("`notes` don't block", &prompt);
+    assert_in(
+        "\"required\":[\"verdict\",\"summary\",\"findings\",\"notes\",\"questions\"]",
+        &judge.file("args"),
+    );
+    assert_eq!(t.state()["judgements"][0]["notes"], json!(["Goal: wordy"]));
+    // The next round carries them, oldest first, after the artifacts.
+    t.fwrite("spec.md", &format!("{SPEC}\nor an error\n"));
+    judge.says("ask-user", "A product call.", &[]);
+    t.flow_any(&["judge"]);
+    judge.file("prompt");
+    t.fwrite("spec.md", &format!("{SPEC}\nor an error, in blue\n"));
+    // A verdict that disagrees with its findings records nothing.
+    judge.notes("reject", "Wordy.", &[], &["Goal: still wordy"]);
+    assert_in("rejected without a finding", &t.flow_any(&["judge"]).stderr);
+    judge.says("approve", "Fine.", &["spec.md Behaviour: wrong"]);
+    assert_in("approved but listed findings", &t.flow_any(&["judge"]).stderr);
+    assert_eq!(t.state()["judgements"].as_array().unwrap().len(), 2);
+    assert!(t.state()["approvals"]["spec"].is_null());
+    judge.notes("approve", "Fine now.", &[], &["Goal: still wordy"]);
+    assert_in(
+        "judge: approve — Fine now.\nnotes (they don't block):\n  - Goal: still wordy",
+        &t.flow(&["judge"]).stdout,
+    );
+    let prompt = judge.file("prompt");
+    let earlier =
+        prompt.split("<flow path=\"your earlier verdicts on this gate\">\n").nth(1).unwrap();
+    assert!(earlier.starts_with("round 1 ("), "{earlier}");
+    assert_in("): reject — Thin.\nfindings:\n- spec.md Behaviour: no error states\nnotes:\n- Goal: wordy\n\nround 2 (", earlier);
+    assert_in("): ask-user — A product call.\nquestions:\n- Blue or green?\n</flow>", earlier);
+    assert!(
+        prompt.find("</artifact>").unwrap() < prompt.find("<flow path=\"your earlier").unwrap()
+    );
+    // Another gate's verdicts aren't this gate's.
+    t.flow(&["advance"]);
+    t.fwrite("tickets/T01.md", TICKET);
+    t.flow(&["delegate", "tickets"]);
+    t.flow(&["judge"]);
+    assert!(!judge.file("prompt").contains("<flow path=\"your earlier verdicts"));
 }
 
 #[test]
@@ -1155,9 +1215,11 @@ fn a_delegated_review_needs_the_judge_not_review_md() {
     t.write("lib/app_test.ex", "test\n");
     t.flow(&["gates"]);
     t.flow(&["advance"]);
-    judge.says("approve", "Tested now.", &[]);
+    judge.notes("approve", "Tested now.", &[], &["lib/app_test.ex:1 thin"]);
     t.flow(&["judge"]);
     assert_in("## Verdict\npass — Tested now.", &t.fread("review.md"));
+    assert_in("## Findings\nNone.\n\n## Notes\n- lib/app_test.ex:1 thin\n", &t.fread("review.md"));
+    assert_in("round 1 (", &judge.file("prompt")); // the rejection, across the round in build
     t.flow(&["advance"]);
     assert_eq!(t.phase(), "ship");
 }

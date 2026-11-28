@@ -160,8 +160,10 @@ a judge, a fresh, read-only Claude that sees only the artifacts:
 ! flow delegate off                     # take it back
 ```
 
-The judge approves, rejects with findings, or asks you a question. Its
-approval binds to the same content hash yours would. It doesn't take earlier
+The judge approves, rejects with findings, or asks you a question; what it
+would fix but not block on it lists as notes. On a later round it is given its
+earlier verdicts, so it checks its findings were fixed instead of starting
+over. Its approval binds to the same content hash yours would. It doesn't take earlier
 phases on trust: when the work is wrong because the research, spec or tickets
 under it are, its finding says so (`upstream:`), and the agent goes back to
 fix it there. After three rejections the gate comes back to you, and
