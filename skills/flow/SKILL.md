@@ -182,7 +182,10 @@ with one is missing or empty.
 4. **build** — per ticket, write the failing test from its acceptance criteria
    first, then the code, then check it in the running app (how to run it is in
    the repo's `AGENTS.md`; if it isn't, ask the user and propose adding it). When all tickets
-   are done, `flow gates` must pass. Any later change to a file git sees
+   are done, `flow gates` must pass. A gate only checks: a run during which a
+   file changed (a formatter without its check flag, a generator, output a gate
+   writes that isn't gitignored, your own edit meanwhile) fails and names the
+   files; fix the cause and run it again. Any later change to a file git sees
    outside `<work>` makes the gates stale, docs and untracked scratch files
    included: finish those before `flow gates`, and keep scratch output out of
    the repo (or gitignored) from then on.

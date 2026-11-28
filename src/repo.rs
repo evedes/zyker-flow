@@ -6,7 +6,7 @@ use crate::markdown::{Sections, PLACEHOLDER};
 use crate::paths::{file_name, flow_cmd, posix, read, read_text, resolve, under};
 use fancy_regex::{Regex, RegexBuilder};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -267,30 +267,47 @@ impl Repo {
             || under(rel, &work("specs"))
     }
 
-    /// A content fingerprint of everything git would see, minus the work dir: each path,
-    /// then its content, a symlink's target or `<deleted>`.
-    pub fn fingerprint(&self) -> Result<String> {
+    /// The files the fingerprint covers (everything git would see, minus the work dir),
+    /// each with what it holds: its content, a symlink's target or `<deleted>`.
+    fn seen(&self) -> Result<Vec<(String, Vec<u8>)>> {
         let out = git(&self.root, &["ls-files", "-co", "--exclude-standard", "-z"])?;
         let files: BTreeSet<&str> = out.split('\0').filter(|f| !f.is_empty()).collect();
-        let mut h = Sha256::new();
+        let mut seen = Vec::new();
         for f in files.into_iter().filter(|f| !under(f, &self.work_rel)) {
             let p = self.root.join(f);
-            h.update(f.as_bytes());
-            h.update(b"\0");
-            if p.is_symlink() {
+            let holds = if p.is_symlink() {
                 let target = fs::read_link(&p).map_err(|e| format!("{}: {e}", p.display()))?;
                 let target = target
                     .to_str()
                     .ok_or_else(|| format!("{}: the symlink target is not UTF-8", p.display()))?;
-                h.update(target.as_bytes());
+                target.as_bytes().to_vec()
             } else if p.is_file() {
-                h.update(read(&p)?);
+                read(&p)?
             } else {
-                h.update(b"<deleted>");
-            }
+                b"<deleted>".to_vec()
+            };
+            seen.push((f.to_string(), holds));
+        }
+        Ok(seen)
+    }
+
+    /// A content fingerprint of everything git would see, minus the work dir: each path,
+    /// then its content, a symlink's target or `<deleted>`.
+    pub fn fingerprint(&self) -> Result<String> {
+        let mut h = Sha256::new();
+        for (f, holds) in self.seen()? {
+            h.update(f.as_bytes());
+            h.update(b"\0");
+            h.update(holds);
             h.update(b"\0");
         }
         Ok(hex16(&h.finalize()))
+    }
+
+    /// What the fingerprint covers, file by file: each path with a hash of what it holds.
+    pub fn snapshot(&self) -> Result<BTreeMap<String, String>> {
+        let hash = |(f, holds): (String, Vec<u8>)| (f, hex16(&Sha256::digest(holds)));
+        Ok(self.seen()?.into_iter().map(hash).collect())
     }
 
     /// Whether any file git sees (tracked, or untracked and not ignored) is protected code.

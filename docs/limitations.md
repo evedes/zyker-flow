@@ -12,9 +12,6 @@ Open defects; each needs a fix and a test.
   PATH can put its own judge there. The judge also reads what the agent wrote,
   and a model can be talked round where a hash can't: a delegated gate is only as
   strong as the judge.
-- `flow gates` fingerprints the tree after the commands run, so a gate that
-  rewrites code (an unchecked formatter, a generator) passes on code it never
-  checked.
 - Without a `deploy` section, ship→done only checks that the tree is clean,
   not that the reviewed code is what was committed.
 - Only `git commit` (and `commit-tree`) is gated; `merge`, `cherry-pick`,

@@ -10,6 +10,7 @@ What flow enforces, and how its hooks do it.
 | Code is committed only in **ship**, with both approvals valid, gates passed and review passed **on the exact code being committed** (content fingerprint) | hook on `git commit` |
 | Every move into review starts a fresh `review.md`, and gates run only in build, so a verdict only covers the code it was written for | CLI |
 | The gates' pass covers the spec and tickets they ran on as well as the code: a ticket added or changed since (its verification steps never ran) makes them stale | CLI |
+| The gates pass only on code they left alone: a run during which a file git sees (outside the work dir) changed, by a gate that formats or generates or by an edit meanwhile, fails, and names the files | CLI (`flow gates`) |
 | No `git push` while a CI/deploy run is in flight | hook on `git push` (the `deploy` provider) |
 | Spec and tickets need the user's approval, or the judge's where the user delegated it; editing them afterwards voids it (content hash), and `flow gates` and every later phase refuse until they are restored or approved again. Each approval also records what it rests on: the tickets' approval the spec it was given on, the review's the spec and tickets, so changing the spec voids the tickets' approval too | CLI |
 | A delegated review needs the judge's approval (or the user's) of the exact code; a verdict the agent writes in `review.md` doesn't count | CLI |

@@ -495,6 +495,29 @@ fn tickets_approved_on_another_spec_need_approving_again() {
 }
 
 #[test]
+fn gates_that_change_the_code_do_not_pass() {
+    let t = Flow::new();
+    t.to_build();
+    t.write("lib/app.ex", "hello\n");
+    t.flow(&["back"]);
+    // A ticket whose check rewrites the code (a formatter without --check) and adds a file.
+    let fmt = "test -f lib/app.ex\necho formatted > lib/app.ex\necho log > gate.log";
+    t.fwrite("tickets/T01.md", &TICKET.replace("test -f lib/app.ex", fmt));
+    t.flow(&["approve", "tickets"]);
+    t.flow(&["advance"]);
+    let r = t.flow_any(&["gates"]);
+    assert_eq!(r.code, 1);
+    assert_in("== FAILED: files changed while the gates ran (gate.log, lib/app.ex), so", &r.stdout);
+    assert_in("gates FAILED (4 command(s))", &r.stdout);
+    assert_eq!(t.state()["gates"]["passed"], false);
+    assert_in("gates have not passed", &t.flow_any(&["advance"]).stderr);
+    // Run again, they change nothing: the code they pass on is the code that is there.
+    t.flow(&["gates"]);
+    t.flow(&["advance"]);
+    assert_eq!(t.phase(), "review");
+}
+
+#[test]
 fn gates_go_stale_when_the_tickets_change() {
     let t = Flow::new();
     t.to_build();

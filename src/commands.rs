@@ -512,6 +512,7 @@ pub fn gates(repo: &Repo) -> Result<i32> {
         let stem = t.file_stem().map_or_else(String::new, |s| s.to_string_lossy().into_owned());
         cmds.extend(gate_commands(&Sections::read(&t)?).into_iter().map(|c| (stem.clone(), c)));
     }
+    let before = repo.snapshot()?;
     let mut results = Vec::new();
     for (source, command) in cmds {
         println!("\n== [{source}] {command}");
@@ -522,7 +523,23 @@ pub fn gates(repo: &Repo) -> Result<i32> {
         }
         results.push(GateResult { source, command, exit, ..Default::default() });
     }
-    let passed = results.iter().all(|r| r.exit == 0);
+    // A pass counts only for code the gates left alone: one that rewrites it (a formatter,
+    // a generator) passed, at best, on what was there before.
+    let after = repo.snapshot()?;
+    let paths = before.keys().chain(after.keys()).collect::<std::collections::BTreeSet<_>>();
+    let changed: Vec<&str> =
+        paths.into_iter().filter(|p| before.get(*p) != after.get(*p)).map(|p| p.as_str()).collect();
+    if !changed.is_empty() {
+        let more = changed.len().saturating_sub(5);
+        let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+        println!(
+            "\n== FAILED: files changed while the gates ran ({}{more}), so they did not all \
+             run on this code. A gate only checks: run a formatter or generator yourself, \
+             gitignore what a gate writes, then `flow gates` again",
+            changed[..changed.len().min(5)].join(", ")
+        );
+    }
+    let passed = changed.is_empty() && results.iter().all(|r| r.exit == 0);
     let count = results.len();
     let (fingerprint, basis, at) = (repo.fingerprint()?, repo.basis(&fid, Phase::Build)?, now());
     let gates = Gates { passed, fingerprint, basis, at, results, ..Default::default() };
